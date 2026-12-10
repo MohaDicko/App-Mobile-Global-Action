@@ -6,7 +6,7 @@
 const http = require('http');
 const https = require('https');
 
-const SAP_HOST = 'ga-sap.safirconsulting.net';
+const SAP_HOST = 'ga-sap-upgrade.safirconsulting.net';
 const SAP_PORT = 50000;
 const PROXY_PORT = 8090;
 

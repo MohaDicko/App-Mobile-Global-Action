@@ -4,7 +4,7 @@ const { URL } = require('url');
 
 const SAP_BASE =
   process.env.EXPO_PUBLIC_SAP_BASE_URL ||
-  'https://ga-sap.safirconsulting.net:50000/b1s/v1';
+  'https://ga-sap-upgrade.safirconsulting.net:50000/b1s/v1';
 
 module.exports = async (req, res) => {
   // En-têtes CORS

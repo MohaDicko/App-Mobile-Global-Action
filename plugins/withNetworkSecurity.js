@@ -5,7 +5,7 @@ const { withAndroidManifest, withDangerousMod } = require('@expo/config-plugins'
 const fs = require('fs');
 const path = require('path');
 
-const SAP_DOMAIN    = 'ga-sap.safirconsulting.net';
+const SAP_DOMAIN    = 'ga-sap-upgrade.safirconsulting.net';
 const CERT_SRC_PATH = path.resolve(__dirname, '../assets/certs/sap_cert.cer');
 const CERT_RAW_NAME = 'sap_cert'; // nom sans extension dans res/raw/
 
@@ -44,9 +44,9 @@ const withNetworkSecurity = (config) => {
       // ── network_security_config.xml ─────────────────────────────────────────
       const hasCert = fs.existsSync(CERT_SRC_PATH);
 
-      // Trust-anchors production : certificat SAP embarqué OU fallback user (dev)
+      // Trust-anchors production : CA système + certificat SAP embarqué
       const trustAnchors = hasCert
-        ? `<certificates src="@raw/${CERT_RAW_NAME}"/>`
+        ? `<certificates src="system"/>\n      <certificates src="@raw/${CERT_RAW_NAME}"/>`
         : `<certificates src="system"/>\n      <certificates src="user"/>`;
 
       const xmlContent = `<?xml version="1.0" encoding="utf-8"?>
