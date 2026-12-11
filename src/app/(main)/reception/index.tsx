@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { View, FlatList, StyleSheet, KeyboardAvoidingView, Platform, Pressable, RefreshControl } from 'react-native';
+import { View, FlatList, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Pressable, RefreshControl } from 'react-native';
 import { Text, Portal, Modal, Searchbar, ActivityIndicator, Divider, TextInput } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -136,138 +136,10 @@ const ReceptionScreen = () => {
           </View>
         </View>
 
-        {isAdmin && (
-          <View style={styles.kpiFilterBlock}>
-            <WarehouseSelector
-              label="Filtrer les KPIs"
-              value={kpiWarehouse}
-              onChange={(value) => setKpiWarehouse(value.trim().toUpperCase())}
-              allowAllOption
-              allOptionLabel="Tous les entrepots"
-            />
-            {kpiWarehouse.length > 0 && (
-              <AppButton
-                label="Tous les entrepots"
-                onPress={() => setKpiWarehouse('')}
-                variant="ghost"
-                icon="filter-remove-outline"
-              />
-            )}
-          </View>
-        )}
-
-        <ModuleKpiStrip
-          kpis={receptionKpis}
-          title="Situation actuelle"
-          pressableIndexes={[0]}
-          onKpiPress={(_, index) => {
-            if (index === 0) setQuickPickerVisible(true);
-          }}
-        />
-
-        <FlatList
-          data={lines}
-          keyExtractor={(item) => `${item.lineNum}-${item.itemCode}`}
-          renderItem={({ item }) => (
-            <ReceptionLineItem
-              line={item}
-              onQuantityChange={updateReceivedQuantity}
-            />
-          )}
-          ListHeaderComponent={(
-            <View style={styles.formSection}>
-              <OrderSelector
-                selectedDocEntry={selectedOrder?.DocEntry ?? null}
-                onSelect={handleOrderSelect}
-                warehouseCode={orderWarehouse}
-              />
-
-              {selectedOrder && (
-                <View style={styles.orderInfo}>
-                  <View style={styles.orderInfoRow}>
-                    <Text style={styles.orderLabel}>Fournisseur</Text>
-                    <Text style={styles.orderValue}>
-                      {selectedOrder.CardCode} - {selectedOrder.CardName}
-                    </Text>
-                  </View>
-                  <View style={styles.orderInfoRow}>
-                    <Text style={styles.orderLabel}>BC no</Text>
-                    <Text style={styles.orderValue}>{selectedOrder.DocNum}</Text>
-                  </View>
-                  <View style={styles.orderInfoRow}>
-                    <Text style={styles.orderLabel}>Lignes ouvertes</Text>
-                    <Text style={styles.orderValue}>{lines.length}</Text>
-                  </View>
-
-                  <View style={styles.invoiceInputContainer}>
-                    <TextInput
-                      label="N° de facture fournisseur"
-                      placeholder="Ex: FAC-2026-001 (optionnel)"
-                      value={invoiceNumber}
-                      onChangeText={setInvoiceNumber}
-                      mode="outlined"
-                      dense
-                      left={<TextInput.Icon icon="file-document-edit-outline" />}
-                      right={
-                        invoiceNumber.length > 0 ? (
-                          <TextInput.Icon
-                            icon="close-circle"
-                            onPress={() => setInvoiceNumber('')}
-                          />
-                        ) : undefined
-                      }
-                      style={styles.invoiceInput}
-                    />
-                  </View>
-
-                  {lines.length > 0 && (
-                    <AppButton
-                      label="TOUT RECEPTIONNER"
-                      onPress={receiveAll}
-                      variant="outline"
-                      icon="check-all"
-                      fullWidth
-                    />
-                  )}
-                </View>
-              )}
-
-              {loadingDetail && (
-                <View style={styles.loadingState}>
-                  <Text style={styles.loadingText}>Chargement du BC...</Text>
-                </View>
-              )}
-
-              {lines.length > 0 && (
-                <View style={styles.linesHeader}>
-                  <MaterialCommunityIcons
-                    name="format-list-checks"
-                    size={20}
-                    color={COLORS.textSecondary}
-                  />
-                  <Text style={styles.linesTitle}>
-                     Lignes a receptionner ({lines.length})
-                  </Text>
-                </View>
-              )}
-            </View>
-          )}
-          ListEmptyComponent={(
-            !selectedOrder && !loadingDetail ? (
-              <View style={styles.emptyState}>
-                <MaterialCommunityIcons
-                  name="truck-check"
-                  size={48}
-                  color={COLORS.textDisabled}
-                />
-                  <Text style={styles.emptyTitle}>Aucun BC selectionne</Text>
-                <Text style={styles.emptySubtitle}>
-                   Choisissez un bon de commande ouvert pour demarrer la reception
-                </Text>
-              </View>
-            ) : null
-          )}
+        <ScrollView
+          style={styles.scrollArea}
           contentContainerStyle={styles.listContent}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
               refreshing={refreshingKpis || refreshingQuickOrders}
@@ -276,7 +148,136 @@ const ReceptionScreen = () => {
               colors={[COLORS.primary]}
             />
           }
-        />
+        >
+          {isAdmin && (
+            <View style={styles.kpiFilterBlock}>
+              <WarehouseSelector
+                label="Filtrer les KPIs"
+                value={kpiWarehouse}
+                onChange={(value) => setKpiWarehouse(value.trim().toUpperCase())}
+                allowAllOption
+                allOptionLabel="Tous les entrepots"
+              />
+              {kpiWarehouse.length > 0 && (
+                <AppButton
+                  label="Tous les entrepots"
+                  onPress={() => setKpiWarehouse('')}
+                  variant="ghost"
+                  icon="filter-remove-outline"
+                />
+              )}
+            </View>
+          )}
+
+          <ModuleKpiStrip
+            kpis={receptionKpis}
+            title="Situation actuelle"
+            pressableIndexes={[0]}
+            onKpiPress={(_, index) => {
+              if (index === 0) setQuickPickerVisible(true);
+            }}
+          />
+
+          <View style={styles.formSection}>
+            <OrderSelector
+              selectedDocEntry={selectedOrder?.DocEntry ?? null}
+              onSelect={handleOrderSelect}
+              warehouseCode={orderWarehouse}
+            />
+
+            {selectedOrder && (
+              <View style={styles.orderInfo}>
+                <View style={styles.orderInfoRow}>
+                  <Text style={styles.orderLabel}>Fournisseur</Text>
+                  <Text style={styles.orderValue}>
+                    {selectedOrder.CardCode} - {selectedOrder.CardName}
+                  </Text>
+                </View>
+                <View style={styles.orderInfoRow}>
+                  <Text style={styles.orderLabel}>BC no</Text>
+                  <Text style={styles.orderValue}>{selectedOrder.DocNum}</Text>
+                </View>
+                <View style={styles.orderInfoRow}>
+                  <Text style={styles.orderLabel}>Lignes ouvertes</Text>
+                  <Text style={styles.orderValue}>{lines.length}</Text>
+                </View>
+
+                <View style={styles.invoiceInputContainer}>
+                  <TextInput
+                    label="N° de facture fournisseur"
+                    placeholder="Ex: FAC-2026-001 (optionnel)"
+                    value={invoiceNumber}
+                    onChangeText={setInvoiceNumber}
+                    mode="outlined"
+                    dense
+                    left={<TextInput.Icon icon="file-document-edit-outline" />}
+                    right={
+                      invoiceNumber.length > 0 ? (
+                        <TextInput.Icon
+                          icon="close-circle"
+                          onPress={() => setInvoiceNumber('')}
+                        />
+                      ) : undefined
+                    }
+                    style={styles.invoiceInput}
+                  />
+                </View>
+
+                {lines.length > 0 && (
+                  <AppButton
+                    label="TOUT RECEPTIONNER"
+                    onPress={receiveAll}
+                    variant="outline"
+                    icon="check-all"
+                    fullWidth
+                  />
+                )}
+              </View>
+            )}
+
+            {loadingDetail && (
+              <View style={styles.loadingState}>
+                <ActivityIndicator size="small" color={COLORS.primary} />
+                <Text style={styles.loadingText}>Chargement du BC...</Text>
+              </View>
+            )}
+
+            {lines.length > 0 && (
+              <View style={styles.linesHeader}>
+                <MaterialCommunityIcons
+                  name="format-list-checks"
+                  size={20}
+                  color={COLORS.textSecondary}
+                />
+                <Text style={styles.linesTitle}>
+                  Lignes à réceptionner ({lines.length})
+                </Text>
+              </View>
+            )}
+
+            {lines.map((item) => (
+              <ReceptionLineItem
+                key={`${item.lineNum}-${item.itemCode}`}
+                line={item}
+                onQuantityChange={updateReceivedQuantity}
+              />
+            ))}
+
+            {!selectedOrder && !loadingDetail && (
+              <View style={styles.emptyState}>
+                <MaterialCommunityIcons
+                  name="truck-check"
+                  size={48}
+                  color={COLORS.textDisabled}
+                />
+                <Text style={styles.emptyTitle}>Aucun BC sélectionné</Text>
+                <Text style={styles.emptySubtitle}>
+                  Choisissez un bon de commande ouvert pour démarrer la réception
+                </Text>
+              </View>
+            )}
+          </View>
+        </ScrollView>
 
         {activeLines.length > 0 && (
           <View style={styles.bottomBar}>
@@ -414,16 +415,20 @@ const styles = StyleSheet.create({
   },
   kpiFilterBlock: {
     paddingHorizontal: 16,
-    paddingBottom: 8,
+    paddingTop: 10,
+    paddingBottom: 4,
     gap: 6,
-    marginBottom: 2,
+  },
+  scrollArea: {
+    flex: 1,
   },
   listContent: {
     flexGrow: 1,
-    paddingBottom: 16,
+    paddingBottom: 24,
   },
   formSection: {
     paddingHorizontal: 16,
+    paddingTop: 8,
   },
   orderInfo: {
     backgroundColor: COLORS.surface,

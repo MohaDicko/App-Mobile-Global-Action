@@ -1,4 +1,4 @@
-﻿// ─── Écran Comptage Inventaire — flux "terrain" & validation au fur et à mesure
+// ─── Écran Comptage Inventaire — flux "terrain" & validation au fur et à mesure
 import React, { useMemo, useRef, useState, useCallback } from 'react';
 import {
   View,
@@ -61,10 +61,10 @@ const CountingDetailScreen = () => {
   // ── Données SAP ──
   const { data: doc, isLoading, refetch, isRefetching } = useCountingDetail(docEntry);
 
-  const warehouseCode = doc?.InventoryCountingLines[0]?.WarehouseCode ?? '';
+  const warehouseCode = doc?.InventoryCountingLines[0]?.WarehouseCode ?? userWarehouse ?? '';
 
   const wrongWarehouse =
-    !isAdmin && warehouseCode.length > 0 && userWarehouse !== warehouseCode;
+    !isAdmin && warehouseCode.length > 0 && userWarehouse.length > 0 && userWarehouse !== warehouseCode;
   const { data: warehouseBins = [] } = useWarehouseBins(warehouseCode);
   const { mutate: addItem, isPending: isAdding } = useAddCountedItem();
   const { mutate: updateLine, isPending: isUpdatingLine } = useUpdateCountedLine();
@@ -438,6 +438,17 @@ const CountingDetailScreen = () => {
           </View>
         </View>
 
+        {/* Barre de recherche / scan article — toujours visible en haut (hors FlatList) */}
+        {!wrongWarehouse && (
+          <View style={styles.pinnedSearchWrap}>
+            <ArticleSearchBar
+              onArticleSelect={handleArticleSelect}
+              placeholder="Scanner ou rechercher un article..."
+              hideStock
+            />
+          </View>
+        )}
+
         <FlatList
           ref={listRef}
           data={displayedLines}
@@ -465,13 +476,6 @@ const CountingDetailScreen = () => {
                 </View>
               ) : (
                 <>
-                  {/* Recherche / scan article */}
-                  <ArticleSearchBar
-                    onArticleSelect={handleArticleSelect}
-                    placeholder="Scanner ou rechercher l'article à compter..."
-                    hideStock
-                  />
-
                   {/* Article sélectionné → quantité (min 0) + emplacement + valider */}
                   {selectedArticle && (
                     <View style={styles.articleCard}>
@@ -1019,13 +1023,23 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.white,
   },
+  // ── Barre de recherche fixe en haut ──
+  pinnedSearchWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 6,
+    backgroundColor: COLORS.background,
+    zIndex: 30,
+  },
   // ── Formulaire ──
   listContent: {
     paddingBottom: 24,
     flexGrow: 1,
   },
   formSection: {
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 12,
     gap: 12,
   },
   warnBox: {

@@ -4,9 +4,15 @@ import { ENDPOINTS } from '@core/api/endpoints';
 import type { IArticle, IBarCode, IWarehouseStock, IItemGroup } from '@shared/types';
 import type { ISapResponse } from '@shared/types';
 
-// Liste de prix SAP utilisée pour les étiquettes de rayon
-// Tests : liste 2 (prix vente public 1 200 XOF) | Production : liste 19
-const LABEL_PRICE_LIST = 2;
+// Liste de prix de vente SAP par défaut pour les étiquettes de rayon (PRIX T0 = 19 sur Global Action)
+export const DEFAULT_SALES_PRICE_LIST = 19;
+const FALLBACK_SALES_PRICE_LISTS = [19, 20, 12, 14] as const;
+const PURCHASE_PRICE_LISTS = new Set([1, 11, 13]);
+
+export interface ISapPriceList {
+  PriceListNo: number;
+  PriceListName: string;
+}
 
 const SUPPRESSION_FIELD_CANDIDATES = [
   'U_EnCoursSuppression',
@@ -51,8 +57,41 @@ const isVisibleForTransactions = (article: IArticle): boolean => {
   return true;
 };
 
+/** Résout le prix de vente à afficher sur les étiquettes selon la liste attribuée à l'utilisateur */
+const resolveSalesPrice = (
+  itemPrices: Array<{ PriceList: number; Price: number | null }> | undefined,
+  preferredPriceList?: number | null
+): number => {
+  if (!itemPrices || itemPrices.length === 0) return 0;
+
+  // 1. Si l'utilisateur a une liste de prix attribuée, on utilise prioritairement celle-ci
+  if (preferredPriceList != null && preferredPriceList > 0) {
+    const preferred = itemPrices.find((p) => p.PriceList === preferredPriceList);
+    if (preferred && (preferred.Price ?? 0) > 0) {
+      return preferred.Price!;
+    }
+  }
+
+  // 2. Fallback sur les listes de vente Global Action (19 = PRIX T0, 20 = PRIX T1, 12, 14)
+  for (const listNo of FALLBACK_SALES_PRICE_LISTS) {
+    const match = itemPrices.find((p) => p.PriceList === listNo);
+    if (match && (match.Price ?? 0) > 0) {
+      return match.Price!;
+    }
+  }
+
+  // 3. Dernier recours : première liste de vente positive (hors listes d'achat 1, 11, 13)
+  const anySales = itemPrices.find(
+    (p) => !PURCHASE_PRICE_LISTS.has(p.PriceList) && (p.Price ?? 0) > 0
+  );
+  return anySales?.Price ?? 0;
+};
+
 /** Récupère un article par son ItemCode (avec stock par entrepôt + prix vente) */
-const getByCode = async (code: string): Promise<IArticle> => {
+const getByCode = async (
+  code: string,
+  preferredPriceList?: number | null
+): Promise<IArticle> => {
   // Champ réel SAP = "PriceList" (pas "PriceListNum") — vérifié Postman 2026-03-18
   type IItemRaw = IArticle & {
     ItemPrices?: Array<{
@@ -61,8 +100,14 @@ const getByCode = async (code: string): Promise<IArticle> => {
     }>;
   };
   const { data } = await apiClient.get<IItemRaw>(ENDPOINTS.ITEM_BY_CODE_WITH_STOCK(code));
-  const price = data.ItemPrices?.find((p) => p.PriceList === LABEL_PRICE_LIST)?.Price ?? 0;
+  const price = resolveSalesPrice(data.ItemPrices, preferredPriceList);
   return { ...data, price };
+};
+
+/** Récupère les listes de prix configurées dans SAP */
+const getPriceLists = async (): Promise<ISapPriceList[]> => {
+  const { data } = await apiClient.get<ISapResponse<ISapPriceList>>(ENDPOINTS.PRICE_LISTS);
+  return (data.value ?? []).sort((a, b) => a.PriceListNo - b.PriceListNo);
 };
 
 /** Recherche d'articles par nom (startswith, max 15 résultats) */
@@ -156,6 +201,7 @@ const getItemGroups = async (): Promise<IItemGroup[]> => {
 
 export const itemService = {
   getByCode,
+  getPriceLists,
   searchByName,
   searchByCode,
   searchByBarcode,

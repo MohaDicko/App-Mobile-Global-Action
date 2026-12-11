@@ -1,10 +1,11 @@
 // ─── Écran Administration — Gestion des utilisateurs @GA_USERS ───────────────
 // Accessible uniquement aux codes définis dans ADMIN_USER_CODES (constants.ts).
 // L'app hash automatiquement les mots de passe — l'admin ne manipule jamais de SHA-256.
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   FlatList,
+  ScrollView,
   StyleSheet,
   Switch,
   KeyboardAvoidingView,
@@ -25,13 +26,15 @@ import { AppModal } from '@shared/components/ui';
 import { router } from 'expo-router';
 import {
   useAdminUsers,
+  usePriceLists,
   useCreateUser,
   useToggleUserActive,
   useUpdateUserWarehouse,
+  useUpdateUserPriceList,
   useDeleteUser,
   useResetPassword,
 } from '../../../features/admin/hooks/useAdmin';
-import type { IGaUser } from '../../../features/admin/services/adminService';
+import type { IGaUser, IPriceList } from '../../../features/admin/services/adminService';
 
 // ─── Types formulaires ──────────────────────────────────────────────────────
 
@@ -42,6 +45,7 @@ interface ICreateForm {
   confirmPassword: string;
   isAdmin: boolean;
   warehouseCode: string;
+  priceList: number | null;
 }
 
 interface IResetForm {
@@ -56,6 +60,7 @@ const EMPTY_CREATE_FORM: ICreateForm = {
   confirmPassword: '',
   isAdmin: false,
   warehouseCode: '',
+  priceList: 19,
 };
 const EMPTY_RESET_FORM: IResetForm = { newPassword: '', confirmPassword: '' };
 
@@ -87,14 +92,25 @@ const validateResetForm = (form: IResetForm): Partial<IResetForm> => {
 
 interface IUserRowProps {
   user: IGaUser;
+  priceListName?: string;
   isTogglingCode: string | null;
   onToggle: (user: IGaUser) => void;
   onEditWarehouse: (user: IGaUser) => void;
+  onEditPriceList: (user: IGaUser) => void;
   onReset: (user: IGaUser) => void;
   onDelete: (user: IGaUser) => void;
 }
 
-const UserRow = ({ user, isTogglingCode, onToggle, onEditWarehouse, onReset, onDelete }: IUserRowProps) => (
+const UserRow = ({
+  user,
+  priceListName,
+  isTogglingCode,
+  onToggle,
+  onEditWarehouse,
+  onEditPriceList,
+  onReset,
+  onDelete,
+}: IUserRowProps) => (
   <View style={rowStyles.row}>
     {/* Ligne 1 : identité (pleine largeur) + switch actif/inactif */}
     <View style={rowStyles.topRow}>
@@ -107,6 +123,9 @@ const UserRow = ({ user, isTogglingCode, onToggle, onEditWarehouse, onReset, onD
         {!!user.U_WhsCode && (
           <Text style={rowStyles.warehouse} numberOfLines={1}>Magasin : {user.U_WhsCode}</Text>
         )}
+        <Text style={rowStyles.priceListMeta} numberOfLines={1}>
+          Liste prix vente : {user.U_PriceList ? `N°${user.U_PriceList}${priceListName ? ` — ${priceListName}` : ''}` : 'Par défaut (N°19 — PRIX T0)'}
+        </Text>
       </View>
       {isTogglingCode === user.Code ? (
         <ActivityIndicator size={20} color={COLORS.primary} style={rowStyles.loader} />
@@ -130,6 +149,15 @@ const UserRow = ({ user, isTogglingCode, onToggle, onEditWarehouse, onReset, onD
         compact
       >
         Magasin
+      </Button>
+      <Button
+        mode="text"
+        icon="tag-outline"
+        onPress={() => onEditPriceList(user)}
+        textColor={COLORS.primary}
+        compact
+      >
+        Liste prix
       </Button>
       <Button
         mode="text"
@@ -190,6 +218,12 @@ const rowStyles = StyleSheet.create({
     marginTop: 2,
     fontWeight: '600',
   },
+  priceListMeta: {
+    fontSize: 12,
+    color: COLORS.primaryDark,
+    marginTop: 2,
+    fontWeight: '600',
+  },
   adminBadge: {
     fontSize: 11,
     color: COLORS.primary,
@@ -197,6 +231,7 @@ const rowStyles = StyleSheet.create({
   },
   actions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     marginTop: 2,
     marginLeft: -8,
@@ -223,11 +258,19 @@ const AdminScreen = () => {
 const AdminContent = () => {
   // ── Data ──────────────────────────────────────────────────────────────────
   const { data: users = [], isLoading, isError } = useAdminUsers();
+  const { data: priceLists = [], isLoading: loadingPriceLists } = usePriceLists();
   const { mutate: createUser, isPending: isCreating } = useCreateUser();
   const { mutate: toggleActive, isPending: isToggling, variables: toggleVars } = useToggleUserActive();
   const { mutate: updateUserWarehouse, isPending: isUpdatingWarehouse } = useUpdateUserWarehouse();
+  const { mutate: updateUserPriceList, isPending: isUpdatingPriceList } = useUpdateUserPriceList();
   const { mutate: deleteUser, isPending: isDeleting } = useDeleteUser();
   const { mutate: resetPwd, isPending: isResetting } = useResetPassword();
+
+  const priceListMap = useMemo(() => {
+    const map = new Map<number, string>();
+    priceLists.forEach((p: IPriceList) => map.set(p.PriceListNo, p.PriceListName));
+    return map;
+  }, [priceLists]);
 
   // ── État création ─────────────────────────────────────────────────────────
   const [createVisible, setCreateVisible] = useState(false);
@@ -242,6 +285,10 @@ const AdminContent = () => {
   const [warehouseTarget, setWarehouseTarget] = useState<IGaUser | null>(null);
   const [warehouseEditValue, setWarehouseEditValue] = useState('');
   const [warehouseEditError, setWarehouseEditError] = useState<string | null>(null);
+
+  // ── État edition liste de prix de vente ──────────────────────────
+  const [priceListTarget, setPriceListTarget] = useState<IGaUser | null>(null);
+  const [priceListEditValue, setPriceListEditValue] = useState<number | null>(null);
 
   // ── État suppression confirmation ─────────────────────────────────────────
   const [deleteTarget, setDeleteTarget] = useState<IGaUser | null>(null);
@@ -280,6 +327,7 @@ const AdminContent = () => {
         password: normalizedForm.password,
         isAdmin: normalizedForm.isAdmin,
         warehouseCode: normalizedForm.warehouseCode || undefined,
+        priceList: normalizedForm.priceList,
       },
       { onSuccess: () => setCreateVisible(false) }
     );
@@ -348,6 +396,28 @@ const AdminContent = () => {
       }
     );
   }, [warehouseTarget, warehouseEditValue, updateUserWarehouse]);
+
+  // ── Handlers edition liste de prix ─────────────────────────────
+  const handleOpenPriceListEdit = useCallback((u: IGaUser) => {
+    setPriceListTarget(u);
+    setPriceListEditValue(u.U_PriceList ?? null);
+  }, []);
+
+  const handleConfirmPriceListEdit = useCallback(() => {
+    if (!priceListTarget) return;
+    updateUserPriceList(
+      {
+        code: priceListTarget.Code,
+        priceList: priceListEditValue,
+      },
+      {
+        onSuccess: () => {
+          setPriceListTarget(null);
+          setPriceListEditValue(null);
+        },
+      }
+    );
+  }, [priceListTarget, priceListEditValue, updateUserPriceList]);
 
   // ── Handlers reset mdp ────────────────────────────────────────────────────
   const handleOpenReset = useCallback((u: IGaUser) => {
@@ -422,9 +492,11 @@ const AdminContent = () => {
           renderItem={({ item }) => (
             <UserRow
               user={item}
+              priceListName={item.U_PriceList ? priceListMap.get(item.U_PriceList) : undefined}
               isTogglingCode={isToggling && toggleVars?.code === item.Code ? item.Code : null}
               onToggle={setToggleTarget}
               onEditWarehouse={handleOpenWarehouseEdit}
+              onEditPriceList={handleOpenPriceListEdit}
               onReset={handleOpenReset}
               onDelete={handleRequestDelete}
             />
@@ -442,6 +514,7 @@ const AdminContent = () => {
           contentContainerStyle={styles.formModal}
         >
           <Text style={styles.modalTitle}>Nouvel utilisateur</Text>
+          <ScrollView style={styles.createModalScroll} keyboardShouldPersistTaps="handled">
 
           <TextInput
             label="Code (identifiant de connexion)"
@@ -539,6 +612,26 @@ const AdminContent = () => {
             <Text style={styles.fieldError}>{createErrors.confirmPassword}</Text>
           ) : null}
 
+          <View style={styles.priceListSection}>
+            <Text style={styles.priceListLabel}>Liste de prix de vente (étiquettes)</Text>
+            <View style={styles.priceListChips}>
+              {priceLists.map((pl) => {
+                const active = createForm.priceList === pl.PriceListNo;
+                return (
+                  <Pressable
+                    key={pl.PriceListNo}
+                    onPress={() => setCreateForm((f) => ({ ...f, priceList: pl.PriceListNo }))}
+                    style={[styles.priceListChip, active && styles.priceListChipActive]}
+                  >
+                    <Text style={[styles.priceListChipText, active && styles.priceListChipTextActive]}>
+                      N°{pl.PriceListNo} · {pl.PriceListName}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
           <View style={styles.adminToggleRow}>
             <Text style={styles.adminToggleLabel}>Droits administrateur</Text>
             <Switch
@@ -551,6 +644,7 @@ const AdminContent = () => {
               trackColor={{ false: '#ddd', true: `${COLORS.primary}55` }}
             />
           </View>
+          </ScrollView>
 
           <View style={styles.modalActions}>
             <Button
@@ -630,6 +724,87 @@ const AdminContent = () => {
               onPress={handleConfirmWarehouseEdit}
               loading={isUpdatingWarehouse}
               disabled={isUpdatingWarehouse}
+              style={styles.modalBtn}
+              buttonColor={COLORS.primary}
+            >
+              Enregistrer
+            </Button>
+          </View>
+        </Modal>
+      </Portal>
+
+      {/* ── Modal edition liste de prix de vente utilisateur ───────── */}
+      <Portal>
+        <Modal
+          visible={!!priceListTarget}
+          onDismiss={() => setPriceListTarget(null)}
+          contentContainerStyle={styles.formModal}
+        >
+          <Text style={styles.modalTitle}>Attribuer une liste de prix de vente</Text>
+          <Text style={styles.resetSubtitle}>
+            {priceListTarget?.Name} ({priceListTarget?.Code})
+          </Text>
+
+          {loadingPriceLists ? (
+            <ActivityIndicator color={COLORS.primary} style={{ marginVertical: 20 }} />
+          ) : (
+            <ScrollView style={styles.priceListModalScroll}>
+              <Pressable
+                onPress={() => setPriceListEditValue(null)}
+                style={[
+                  styles.priceListOption,
+                  priceListEditValue === null && styles.priceListOptionActive,
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name={priceListEditValue === null ? 'radiobox-marked' : 'radiobox-blank'}
+                  size={20}
+                  color={priceListEditValue === null ? COLORS.primary : COLORS.textSecondary}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.priceListOptionTitle}>Par défaut (Liste N°19 — PRIX T0)</Text>
+                  <Text style={styles.priceListOptionSub}>Aucune surcharge spécifique</Text>
+                </View>
+              </Pressable>
+
+              {priceLists.map((pl) => {
+                const active = priceListEditValue === pl.PriceListNo;
+                return (
+                  <Pressable
+                    key={pl.PriceListNo}
+                    onPress={() => setPriceListEditValue(pl.PriceListNo)}
+                    style={[styles.priceListOption, active && styles.priceListOptionActive]}
+                  >
+                    <MaterialCommunityIcons
+                      name={active ? 'radiobox-marked' : 'radiobox-blank'}
+                      size={20}
+                      color={active ? COLORS.primary : COLORS.textSecondary}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.priceListOptionTitle}>
+                        Liste N°{pl.PriceListNo} — {pl.PriceListName}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          )}
+
+          <View style={styles.modalActions}>
+            <Button
+              mode="outlined"
+              onPress={() => setPriceListTarget(null)}
+              style={styles.modalBtn}
+              textColor={COLORS.textSecondary}
+            >
+              Annuler
+            </Button>
+            <Button
+              mode="contained"
+              onPress={handleConfirmPriceListEdit}
+              loading={isUpdatingPriceList}
+              disabled={isUpdatingPriceList}
               style={styles.modalBtn}
               buttonColor={COLORS.primary}
             >
@@ -844,7 +1019,74 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     marginHorizontal: 20,
     padding: 24,
+    maxHeight: '85%',
     elevation: 8,
+  },
+  createModalScroll: {
+    maxHeight: 420,
+  },
+  priceListSection: {
+    marginTop: 8,
+    marginBottom: 4,
+    gap: 6,
+  },
+  priceListLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  priceListChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  priceListChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.background,
+  },
+  priceListChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  priceListChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  priceListChipTextActive: {
+    color: COLORS.white,
+  },
+  priceListModalScroll: {
+    maxHeight: 320,
+  },
+  priceListOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 8,
+    backgroundColor: COLORS.background,
+  },
+  priceListOptionActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: '#E8F8EC',
+  },
+  priceListOptionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  priceListOptionSub: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
   },
   modalTitle: {
     fontSize: 17,

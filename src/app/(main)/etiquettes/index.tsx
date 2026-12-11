@@ -10,6 +10,9 @@ import { QuantityStepper, AppButton, AppModal } from '@shared/components/ui';
 import { ArticleSearchBar } from '@shared/components';
 import type { IArticle } from '@shared/types';
 import { itemService } from '@shared/services';
+import { DEFAULT_SALES_PRICE_LIST } from '@shared/services/itemService';
+import { useAuthStore } from '@core/auth/authStore';
+import { usePriceLists } from '@features/admin/hooks/useAdmin';
 import { useEtiquetteStore, type ILabelHistoryItem } from '@features/etiquettes/store/etiquetteStore';
 import { etiquetteService } from '@features/etiquettes/services/etiquetteService';
 import { extractSapErrorMessage } from '@shared/utils';
@@ -42,6 +45,12 @@ const EtiquettesScreen = () => {
   const [confirmClearListVisible, setConfirmClearListVisible] = useState(false);
   const [confirmClearHistoryVisible, setConfirmClearHistoryVisible] = useState(false);
 
+  // Liste de prix de vente attribuée à l'utilisateur (fallback PRIX T0 = 19)
+  const userPriceList = useAuthStore((s) => s.user?.priceList) ?? DEFAULT_SALES_PRICE_LIST;
+  const { data: priceLists = [] } = usePriceLists();
+  const activePriceListName =
+    priceLists.find((p) => p.PriceListNo === userPriceList)?.PriceListName ?? `Liste ${userPriceList}`;
+
   // ── Store Zustand (persistant) ──
   const labels = useEtiquetteStore((s) => s.labels);
   const history = useEtiquetteStore((s) => s.history);
@@ -60,7 +69,7 @@ const EtiquettesScreen = () => {
   const handleArticleSelect = useCallback(async (article: IArticle) => {
     setLoadingArticle(true);
     try {
-      const full = await itemService.getByCode(article.ItemCode);
+      const full = await itemService.getByCode(article.ItemCode, userPriceList);
       setSelectedArticle(full);
     } catch {
       setSelectedArticle(article); // fallback si SAP inaccessible
@@ -68,7 +77,7 @@ const EtiquettesScreen = () => {
       setLoadingArticle(false);
     }
     setLabelQty(1);
-  }, []);
+  }, [userPriceList]);
 
   const handleAddLabel = () => {
     if (!selectedArticle) return;
@@ -210,6 +219,13 @@ const EtiquettesScreen = () => {
           )}
           ListHeaderComponent={
             <View style={styles.formSection}>
+              {/* Tarif de vente actif attribué à l'utilisateur */}
+              <View style={styles.priceListBanner}>
+                <MaterialCommunityIcons name="tag-text-outline" size={16} color={COLORS.primary} />
+                <Text style={styles.priceListBannerText}>
+                  Liste de prix appliquée : <Text style={styles.priceListBannerStrong}>N°{userPriceList} — {activePriceListName}</Text>
+                </Text>
+              </View>
 
               {/* Recherche article */}
               <View style={styles.searchSection}>
@@ -557,6 +573,28 @@ const styles = StyleSheet.create({
   },
   formSection: {
     paddingHorizontal: 16,
+    paddingTop: 10,
+  },
+  priceListBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#E8F8EC',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#C6E9CE',
+  },
+  priceListBannerText: {
+    fontSize: 12,
+    color: COLORS.textPrimary,
+    flex: 1,
+  },
+  priceListBannerStrong: {
+    fontWeight: '700',
+    color: COLORS.primaryDark,
   },
   searchSection: {
     marginBottom: 12,

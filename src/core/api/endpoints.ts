@@ -35,6 +35,9 @@ export const ENDPOINTS = {
   // Entrepôts
   WAREHOUSES: '/Warehouses?$select=WarehouseCode,WarehouseName',
 
+  // Listes de prix SAP
+  PRICE_LISTS: '/PriceLists?$select=PriceListNo,PriceListName&$orderby=PriceListNo&$top=50',
+
   // Familles d'articles
   ITEM_GROUPS: '/ItemGroups?$select=Number,GroupName',
 

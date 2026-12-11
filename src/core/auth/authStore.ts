@@ -13,6 +13,8 @@ export interface IUserInfo {
   mustChangePwd: boolean;
   isResetMode?: boolean;
   warehouseCode?: string;
+  /** Liste de prix de vente attribuée à l'utilisateur (UDF U_PriceList sur @GA_USERS) */
+  priceList?: number;
 }
 
 interface IAuthState {
@@ -24,6 +26,7 @@ interface IAuthState {
   login: (userCode: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   restoreSession: () => Promise<void>;
+  updateCurrentUserPriceList: (priceList?: number) => void;
   clearError: () => void;
 }
 
@@ -33,6 +36,7 @@ interface IAuthUserRow {
   U_IsAdmin: string;
   U_MustChangePwd: string;
   U_WhsCode?: string;
+  U_PriceList?: number | string | null;
 }
 
 interface IResetRow {
@@ -52,15 +56,30 @@ interface IGaUserRecord {
   U_ResetBySAP?: 'Y' | 'N';
   U_ResetUntil?: string | null;
   U_WhsCode?: string | null;
+  U_PriceList?: number | string | null;
 }
 
-const fetchUserWarehouse = async (code: string): Promise<string | undefined> => {
+const parsePriceList = (raw: unknown): number | undefined => {
+  if (raw === null || raw === undefined || raw === '') return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : undefined;
+};
+
+const fetchUserMeta = async (
+  code: string
+): Promise<{ warehouseCode?: string; priceList?: number }> => {
   try {
-    const { data } = await apiClient.get<{ U_WhsCode?: string }>(ENDPOINTS.GA_USER_BY_CODE(code));
-    const value = (data.U_WhsCode ?? '').trim();
-    return value.length > 0 ? value : undefined;
+    const { data } = await apiClient.get<{
+      U_WhsCode?: string | null;
+      U_PriceList?: number | string | null;
+    }>(ENDPOINTS.GA_USER_BY_CODE(code));
+    const whs = (data.U_WhsCode ?? '').trim();
+    return {
+      warehouseCode: whs.length > 0 ? whs : undefined,
+      priceList: parsePriceList(data.U_PriceList),
+    };
   } catch {
-    return undefined;
+    return {};
   }
 };
 
@@ -120,7 +139,8 @@ export const useAuthStore = create<IAuthState>((set) => ({
             ? 'Emmanuel DOUEU (Admin)'
             : 'Administrateur Système';
 
-      sapAuth.ensureSession().catch(() => {});
+      await sapAuth.ensureSession().catch(() => {});
+      const meta = await fetchUserMeta(adminUserCode);
 
       set({
         isAuthenticated: true,
@@ -131,6 +151,7 @@ export const useAuthStore = create<IAuthState>((set) => ({
           isAdmin: true,
           mustChangePwd: false,
           warehouseCode: undefined,
+          priceList: meta.priceList ?? 19,
           companyDB: SAP_COMPANY_DB,
         },
       });
@@ -173,6 +194,7 @@ export const useAuthStore = create<IAuthState>((set) => ({
                 U_IsAdmin: userDoc.U_IsAdmin ?? 'N',
                 U_MustChangePwd: userDoc.U_MustChangePwd ?? 'N',
                 U_WhsCode: userDoc.U_WhsCode ?? undefined,
+                U_PriceList: userDoc.U_PriceList ?? undefined,
               };
               break;
             }
@@ -202,7 +224,8 @@ export const useAuthStore = create<IAuthState>((set) => ({
         }
 
         const resetIsAdmin = resetUser.U_IsAdmin === 'Y';
-        const resetWarehouse = resetIsAdmin ? undefined : await fetchUserWarehouse(resetUser.Code);
+        const resetMeta = await fetchUserMeta(resetUser.Code);
+        const resetWarehouse = resetIsAdmin ? undefined : resetMeta.warehouseCode;
         if (!resetIsAdmin && !resetWarehouse) {
           throw new Error('Aucun magasin attribue a votre compte. Contactez un administrateur.');
         }
@@ -214,6 +237,7 @@ export const useAuthStore = create<IAuthState>((set) => ({
           mustChangePwd: true,
           isResetMode: true,
           warehouseCode: resetWarehouse,
+          priceList: resetMeta.priceList ?? 19,
         };
 
         await apiClient.patch(ENDPOINTS.GA_USER_BY_CODE(resetUser.Code), {
@@ -226,7 +250,10 @@ export const useAuthStore = create<IAuthState>((set) => ({
       }
 
       const isAdmin = row.U_IsAdmin === 'Y';
-      const assignedWarehouse = ((row.U_WhsCode ?? '').trim() || await fetchUserWarehouse(row.Code));
+      const meta = await fetchUserMeta(row.Code);
+      const assignedWarehouse = (row.U_WhsCode ?? '').trim() || meta.warehouseCode;
+      const assignedPriceList = parsePriceList(row.U_PriceList) ?? meta.priceList ?? 19;
+
       if (!isAdmin && !assignedWarehouse) {
         throw new Error('Aucun magasin attribue a votre compte. Contactez un administrateur.');
       }
@@ -237,6 +264,7 @@ export const useAuthStore = create<IAuthState>((set) => ({
         isAdmin,
         mustChangePwd: row.U_MustChangePwd === 'Y',
         warehouseCode: isAdmin ? undefined : assignedWarehouse,
+        priceList: assignedPriceList,
       };
 
       set({ isAuthenticated: true, isLoading: false, user: appUser });
@@ -258,6 +286,12 @@ export const useAuthStore = create<IAuthState>((set) => ({
     } finally {
       set({ isAuthenticated: false, isLoading: false });
     }
+  },
+
+  updateCurrentUserPriceList: (priceList) => {
+    set((state) =>
+      state.user ? { user: { ...state.user, priceList: priceList ?? 19 } } : state
+    );
   },
 
   clearError: () => set({ error: null }),
