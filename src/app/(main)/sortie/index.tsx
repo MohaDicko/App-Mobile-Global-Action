@@ -1,6 +1,6 @@
 // ─── Écran Sortie de Marchandises ─────────────────────────────────────────────
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
-import { View, FlatList, StyleSheet, KeyboardAvoidingView, Platform, TouchableOpacity, RefreshControl, TextInput } from 'react-native';
+import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { View, ScrollView, StyleSheet, KeyboardAvoidingView, Keyboard, Platform, TouchableOpacity, RefreshControl, TextInput } from 'react-native';
 import { Text } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
@@ -29,7 +29,18 @@ const SortieScreen = () => {
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [motifError, setMotifError] = useState(false);
   const [commentaireError, setCommentaireError] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const scrollViewRef = useRef<ScrollView>(null);
   const assignedWarehouse = useAuthStore((s) => s.user?.warehouseCode ?? '');
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   // ── Store Zustand ──
   const cart = useSortieStore((s) => s.cart);
@@ -167,7 +178,8 @@ const SortieScreen = () => {
     <SafeAreaView style={styles.root} edges={['top']}>
     <KeyboardAvoidingView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 16}
     >
       <View style={styles.container}>
         {/* Header */}
@@ -181,37 +193,48 @@ const SortieScreen = () => {
           </View>
         </View>
 
-        {isAdmin && (
-          <View style={styles.kpiFilterBlock}>
-            <WarehouseSelector
-              label="Filtre KPIs"
-              value={kpiWarehouse}
-              onChange={(value) => setKpiWarehouse(value.trim().toUpperCase())}
-              allowAllOption
-              allOptionLabel="Tous les entrepots"
+        <ScrollView
+          ref={scrollViewRef}
+          style={styles.scrollArea}
+          contentContainerStyle={[
+            styles.listContent,
+            keyboardVisible && { paddingBottom: 160 },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshingKpis}
+              onRefresh={handleRefresh}
+              tintColor={COLORS.primary}
+              colors={[COLORS.primary]}
             />
-            {kpiWarehouse.length > 0 && (
-              <AppButton
-                label="Tous les entrepots"
-                onPress={() => setKpiWarehouse('')}
-                variant="ghost"
-                icon="filter-remove-outline"
+          }
+        >
+          {isAdmin && (
+            <View style={styles.kpiFilterBlock}>
+              <WarehouseSelector
+                label="Filtre KPIs"
+                value={kpiWarehouse}
+                onChange={(value) => setKpiWarehouse(value.trim().toUpperCase())}
+                allowAllOption
+                allOptionLabel="Tous les entrepots"
               />
-            )}
-          </View>
-        )}
-
-        {/* KPIs */}
-        <ModuleKpiStrip kpis={sortieKpis} title="Surveillance mensuelle" />
-
-        <FlatList
-          data={cart}
-          keyExtractor={(item) => item.itemCode}
-          renderItem={({ item }) => (
-            <SortieItem item={item} onRemove={removeFromCart} />
+              {kpiWarehouse.length > 0 && (
+                <AppButton
+                  label="Tous les entrepots"
+                  onPress={() => setKpiWarehouse('')}
+                  variant="ghost"
+                  icon="filter-remove-outline"
+                />
+              )}
+            </View>
           )}
-          ListHeaderComponent={
-            <View style={styles.formSection}>
+
+          {/* KPIs */}
+          <ModuleKpiStrip kpis={sortieKpis} title="Surveillance mensuelle" />
+
+          <View style={styles.formSection}>
               {/* Entrepôt */}
               <WarehouseSelector
                 value={defaultWarehouse}
@@ -267,6 +290,11 @@ const SortieScreen = () => {
                   onChangeText={(text) => {
                     setCommentaire(text);
                     if (text.trim()) setCommentaireError(false);
+                  }}
+                  onFocus={() => {
+                    setTimeout(() => {
+                      scrollViewRef.current?.scrollTo({ y: 260, animated: true });
+                    }, 150);
                   }}
                   placeholder="Décrivez la raison de la sortie..."
                   placeholderTextColor={COLORS.textDisabled}
@@ -362,36 +390,30 @@ const SortieScreen = () => {
                   </Text>
                 </View>
               )}
-            </View>
-          }
-          ListEmptyComponent={
-            !selectedArticle ? (
-              <View style={styles.emptyState}>
-                <MaterialCommunityIcons
-                  name="package-up"
-                  size={48}
-                  color={COLORS.textDisabled}
-                />
-                <Text style={styles.emptyTitle}>Aucun article</Text>
-                <Text style={styles.emptySubtitle}>
-                  Scannez ou recherchez un article pour enregistrer une sortie
-                </Text>
-              </View>
-            ) : null
-          }
-          contentContainerStyle={styles.listContent}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshingKpis}
-              onRefresh={handleRefresh}
-              tintColor={COLORS.primary}
-              colors={[COLORS.primary]}
-            />
-          }
-        />
+
+              {/* Lignes du panier */}
+              {cart.map((item) => (
+                <SortieItem key={item.itemCode} item={item} onRemove={removeFromCart} />
+              ))}
+
+              {cart.length === 0 && !selectedArticle && (
+                <View style={styles.emptyState}>
+                  <MaterialCommunityIcons
+                    name="package-up"
+                    size={48}
+                    color={COLORS.textDisabled}
+                  />
+                  <Text style={styles.emptyTitle}>Aucun article</Text>
+                  <Text style={styles.emptySubtitle}>
+                    Scannez ou recherchez un article pour enregistrer une sortie
+                  </Text>
+                </View>
+              )}
+          </View>
+        </ScrollView>
 
         {/* Barre du bas */}
-        {cart.length > 0 && (
+        {cart.length > 0 && !keyboardVisible && (
           <View style={styles.bottomBar}>
             <View style={styles.bottomInfo}>
               <Text style={styles.bottomLabel}>
@@ -470,11 +492,16 @@ const styles = StyleSheet.create({
   },
   kpiFilterBlock: {
     paddingHorizontal: 16,
+    paddingTop: 10,
     paddingBottom: 6,
     gap: 4,
   },
+  scrollArea: {
+    flex: 1,
+  },
   listContent: {
     flexGrow: 1,
+    paddingBottom: 24,
   },
   formSection: {
     paddingHorizontal: 16,

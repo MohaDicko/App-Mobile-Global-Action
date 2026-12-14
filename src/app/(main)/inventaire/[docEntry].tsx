@@ -77,6 +77,30 @@ const CountingDetailScreen = () => {
     return isPlaceholderOnly ? [] : lines.filter((l) => l.ItemCode !== 'A09541');
   }, [doc]);
 
+  // Périmètre strict de recherche et scan : uniquement les articles du document d'inventaire
+  const documentArticles = useMemo<IArticle[]>(() => {
+    const seen = new Set<string>();
+    const out: IArticle[] = [];
+    for (const l of documentLines) {
+      if (seen.has(l.ItemCode)) continue;
+      seen.add(l.ItemCode);
+      out.push({
+        ItemCode: l.ItemCode,
+        ItemName: l.ItemDescription,
+        BarCode: l.BarCode,
+        ItemsGroupCode: 0,
+        QuantityOnStock: 0,
+        QuantityOrderedFromVendors: 0,
+        QuantityOrderedByCustomers: 0,
+        InventoryUOM: l.UoMCode ?? '',
+        U_rayon: null,
+        U_sous_fam: null,
+        U_PCB: null,
+      });
+    }
+    return out;
+  }, [documentLines]);
+
   const countedLines = useMemo(
     () => documentLines.filter((l) => l.Counted === 'tYES'),
     [documentLines]
@@ -134,22 +158,75 @@ const CountingDetailScreen = () => {
   // ── Handlers ──
   const handleArticleSelect = useCallback(
     (article: IArticle) => {
-      const matchLine = documentLines.find(
-        (l) =>
-          l.ItemCode === article.ItemCode &&
-          (selectedBinEntry === undefined || (l.BinEntry ?? undefined) === selectedBinEntry)
-      ) ?? documentLines.find((l) => l.ItemCode === article.ItemCode);
+      const matchLine =
+        documentLines.find(
+          (l) =>
+            (l.ItemCode === article.ItemCode ||
+              (article.BarCode && l.BarCode === article.BarCode)) &&
+            (selectedBinEntry === undefined || (l.BinEntry ?? undefined) === selectedBinEntry)
+        ) ??
+        documentLines.find(
+          (l) =>
+            l.ItemCode === article.ItemCode ||
+            (article.BarCode && l.BarCode === article.BarCode)
+        );
+
+      if (!matchLine && documentLines.length > 0) {
+        Toast.show({
+          type: 'error',
+          text1: 'Article hors document',
+          text2: `L'article "${article.ItemName}" n'appartient pas à ce document d'inventaire.`,
+        });
+        return;
+      }
 
       setSelectedLineNumber(matchLine ? matchLine.LineNumber : null);
       if (matchLine?.BinEntry != null) {
         setSelectedBinEntry(matchLine.BinEntry);
       }
       setSelectedArticle(article);
-      // Qté minimum fixée à 0 (et non 1)
-      setQuantity(matchLine && matchLine.Counted === 'tYES' ? matchLine.CountedQuantity : 0);
+      // Si l'article est déjà compté, on initialise la nouvelle saisie à 0 (l'opérateur choisira Additionner ou Remplacer)
+      setQuantity(0);
     },
     [documentLines, selectedBinEntry]
   );
+
+  const selectedCountedLine = useMemo(() => {
+    if (!selectedArticle) return null;
+    const line =
+      documentLines.find(
+        (l) =>
+          l.ItemCode === selectedArticle.ItemCode &&
+          (l.BinEntry ?? undefined) === selectedBinEntry
+      ) ??
+      documentLines.find((l) => l.LineNumber === selectedLineNumber) ??
+      documentLines.find((l) => l.ItemCode === selectedArticle.ItemCode);
+    return line?.Counted === 'tYES' ? line : null;
+  }, [selectedArticle, documentLines, selectedBinEntry, selectedLineNumber]);
+
+  const handleDirectCountedAction = (mode: 'add' | 'replace') => {
+    if (!docEntry || !selectedCountedLine) return;
+    const newQuantity =
+      mode === 'add'
+        ? selectedCountedLine.CountedQuantity + Math.max(0, quantity)
+        : Math.max(0, quantity);
+    updateLine(
+      { docEntry, lineNumber: selectedCountedLine.LineNumber, quantity: newQuantity },
+      {
+        onSuccess: () => {
+          setPendingCounts((prev) => {
+            const next = { ...prev };
+            delete next[selectedCountedLine.LineNumber];
+            return next;
+          });
+          setDuplicate(null);
+          setSelectedArticle(null);
+          setSelectedLineNumber(null);
+          setQuantity(0);
+        },
+      }
+    );
+  };
 
   const handleLinePress = useCallback(
     (line: IInventoryCountingLine) => {
@@ -200,12 +277,18 @@ const CountingDetailScreen = () => {
   const handleValidateSingleLine = useCallback(
     (line: IInventoryCountingLine) => {
       if (!docEntry) return;
-      const qtyToSave =
-        pendingCounts[line.LineNumber] !== undefined
-          ? pendingCounts[line.LineNumber]
-          : line.Counted === 'tYES'
-            ? line.CountedQuantity
-            : 0;
+      const hasPending = pendingCounts[line.LineNumber] !== undefined;
+      const qtyToSave = hasPending
+        ? pendingCounts[line.LineNumber]
+        : line.Counted === 'tYES'
+          ? line.CountedQuantity
+          : 0;
+
+      // Si l'article est déjà compté et que l'utilisateur a saisi une quantité, proposer Additionner ou Remplacer
+      if (line.Counted === 'tYES' && hasPending) {
+        setDuplicate({ line, newQty: Math.max(0, qtyToSave) });
+        return;
+      }
 
       updateLine(
         { docEntry, lineNumber: line.LineNumber, quantity: Math.max(0, qtyToSave) },
@@ -304,7 +387,7 @@ const CountingDetailScreen = () => {
         ? documentLines.find((l) => l.LineNumber === selectedLineNumber)
         : undefined);
 
-    if (existing?.Counted === 'tYES' && existing.LineNumber !== selectedLineNumber) {
+    if (existing?.Counted === 'tYES') {
       setDuplicate({ line: existing, newQty: Math.max(0, quantity) });
       return;
     }
@@ -438,13 +521,14 @@ const CountingDetailScreen = () => {
           </View>
         </View>
 
-        {/* Barre de recherche / scan article — toujours visible en haut (hors FlatList) */}
+        {/* Barre de recherche / scan article — restreinte aux articles du document */}
         {!wrongWarehouse && (
           <View style={styles.pinnedSearchWrap}>
             <ArticleSearchBar
               onArticleSelect={handleArticleSelect}
-              placeholder="Scanner ou rechercher un article..."
+              placeholder="Rechercher un article du document..."
               hideStock
+              localItems={documentArticles}
             />
           </View>
         )}
@@ -500,11 +584,20 @@ const CountingDetailScreen = () => {
                         />
                       </View>
 
+                      {selectedCountedLine && (
+                        <View style={styles.alreadyCountedBanner}>
+                          <MaterialCommunityIcons name="check-circle" size={18} color={COLORS.primary} />
+                          <Text style={styles.alreadyCountedText}>
+                            Article déjà compté : <Text style={styles.alreadyCountedQty}>{selectedCountedLine.CountedQuantity}</Text> u. — Choisissez d'additionner ou de remplacer :
+                          </Text>
+                        </View>
+                      )}
+
                       <QuantityStepper
                         value={quantity}
                         onChange={setQuantity}
                         min={0}
-                        label="Quantité comptée (min : 0)"
+                        label={selectedCountedLine ? 'Nouvelle quantité saisie (min : 0)' : 'Quantité comptée (min : 0)'}
                       />
 
                       {/* Emplacement — uniquement si le magasin en a */}
@@ -553,20 +646,43 @@ const CountingDetailScreen = () => {
                         </View>
                       )}
 
-                      <AppButton
-                        label={
-                          isAdding || isUpdatingLine
-                            ? 'ENREGISTREMENT...'
-                            : selectedLineNumber !== null
-                              ? `VALIDER CETTE LIGNE (QTÉ : ${quantity})`
-                              : `AJOUTER AU COMPTAGE (QTÉ : ${quantity})`
-                        }
-                        onPress={handleAdd}
-                        variant="primary"
-                        icon="check-circle-outline"
-                        fullWidth
-                        disabled={!canAdd}
-                      />
+                      {selectedCountedLine ? (
+                        <View style={styles.countedActionRow}>
+                          <AppButton
+                            label={`ADDITIONNER (${selectedCountedLine.CountedQuantity} + ${quantity} = ${selectedCountedLine.CountedQuantity + quantity})`}
+                            onPress={() => handleDirectCountedAction('add')}
+                            variant="primary"
+                            icon="plus-circle-outline"
+                            fullWidth
+                            loading={isUpdatingLine}
+                            disabled={!canAdd}
+                          />
+                          <AppButton
+                            label={`REMPLACER L'ANCIENNE QTÉ (→ ${quantity})`}
+                            onPress={() => handleDirectCountedAction('replace')}
+                            variant="outline"
+                            icon="swap-horizontal"
+                            fullWidth
+                            loading={isUpdatingLine}
+                            disabled={!canAdd}
+                          />
+                        </View>
+                      ) : (
+                        <AppButton
+                          label={
+                            isAdding || isUpdatingLine
+                              ? 'ENREGISTREMENT...'
+                              : selectedLineNumber !== null
+                                ? `VALIDER CETTE LIGNE (QTÉ : ${quantity})`
+                                : `AJOUTER AU COMPTAGE (QTÉ : ${quantity})`
+                          }
+                          onPress={handleAdd}
+                          variant="primary"
+                          icon="check-circle-outline"
+                          fullWidth
+                          disabled={!canAdd}
+                        />
+                      )}
                     </View>
                   )}
                 </>
@@ -1087,6 +1203,30 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontFamily: 'monospace',
     marginTop: 2,
+  },
+  alreadyCountedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: `${COLORS.primary}14`,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: `${COLORS.primary}40`,
+  },
+  alreadyCountedText: {
+    flex: 1,
+    fontSize: 13,
+    color: COLORS.textPrimary,
+    lineHeight: 18,
+  },
+  alreadyCountedQty: {
+    fontWeight: '800',
+    color: COLORS.primary,
+  },
+  countedActionRow: {
+    gap: 8,
   },
   // ── Emplacements ──
   binSection: { gap: 6 },

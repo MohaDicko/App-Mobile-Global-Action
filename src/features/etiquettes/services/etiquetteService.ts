@@ -148,34 +148,38 @@ const generateLabelHTML = (
 
     @page { size: A4; margin: 10mm 8mm 8mm; }
 
-    /* Grille A4 : 3 colonnes Ã— 7 rangÃ©es = 21 Ã©tiquettes par feuille */
-    /* Hauteur utile : 297mm âˆ’ 10mm (haut) âˆ’ 8mm (bas) = 279mm Ã· 7 â‰ˆ 39.8mm */
+    /* Grille A4 : 3 colonnes x 7 rangees = 21 etiquettes par feuille */
+    /* Hauteur utile : 297mm - 10mm (haut) - 8mm (bas) = 279mm / 7 = 39.8mm */
+    /* Largeur utile forcee a 194mm pour eviter l'ecrasement en apercu mobile */
     .page {
+      width: 194mm;
+      min-width: 194mm;
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       grid-auto-rows: 39.8mm;
       gap: 0;
       border-top: 0.15mm solid #444;
       border-left: 0.15mm solid #444;
+      background: #fff;
     }
 
-    /* Cellule Ã©tiquette */
+    /* Cellule etiquette */
     .label {
       border-right: 0.15mm solid #444;
       border-bottom: 0.15mm solid #444;
-      padding: 1.4mm 2mm 1mm;
+      padding: 1.1mm 1.8mm 0.8mm;
       display: flex;
       flex-direction: column;
-      gap: 0.8mm;
+      gap: 0.4mm;
       height: 39.8mm;
       break-inside: avoid;
       page-break-inside: avoid;
       overflow: hidden;
     }
 
-    /* 1. Nom produit : bold uppercase, max 2 lignes */
+    /* 1. Nom produit : lisible sans coupure prematuree (jusqu'a 3 lignes) */
     .name {
-      font-size: 9.2pt;
+      font-size: 7.5pt;
       font-weight: 800;
       color: #111;
       line-height: 1.15;
@@ -184,7 +188,7 @@ const generateLabelHTML = (
       word-break: break-word;
       overflow: hidden;
       display: -webkit-box;
-      -webkit-line-clamp: 2;
+      -webkit-line-clamp: 3;
       -webkit-box-orient: vertical;
     }
 
@@ -194,8 +198,9 @@ const generateLabelHTML = (
       flex-direction: row;
       align-items: center;
       justify-content: center;
-      gap: 4mm;
-      min-height: 8mm;
+      gap: 2.5mm;
+      min-height: 6mm;
+      margin-top: auto;
     }
 
     .price-row-logo-only {
@@ -203,11 +208,12 @@ const generateLabelHTML = (
     }
 
     .price {
-      font-size: 16pt;
+      font-size: 11.5pt;
       font-weight: 900;
       color: #111;
       text-align: center;
       line-height: 1.05;
+      white-space: nowrap;
     }
 
     .logo-block {
@@ -215,14 +221,14 @@ const generateLabelHTML = (
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      width: 10mm;
-      height: 8mm;
+      width: 9mm;
+      height: 6.5mm;
       overflow: hidden;
     }
 
     .logo-img {
-      width: 10mm;
-      height: 6mm;
+      width: 9mm;
+      height: 5.5mm;
       object-fit: contain;
     }
 
@@ -231,15 +237,15 @@ const generateLabelHTML = (
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 0.5mm;
-      min-height: 16mm;
-      margin-top: 1.5mm;
+      gap: 0.4mm;
+      min-height: 12mm;
+      margin-top: 0.5mm;
     }
 
     .barcode-row svg {
       width: 100%;
-      max-width: 45mm;
-      height: 12mm;
+      max-width: 44mm;
+      height: 9.5mm;
     }
     /* 4. Numero sous le code-barres */
     .bc-num {
@@ -367,6 +373,7 @@ const printHtmlOnWeb = (html: string): Promise<void> =>
         .ga-print-sheet-wrap {
           padding: 8px;
           background: #ffffff;
+          overflow-x: auto;
         }
         @media print {
           #root,

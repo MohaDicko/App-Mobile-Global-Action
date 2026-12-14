@@ -1,4 +1,5 @@
 // ─── Hook recherche article — texte, code article, ou code-barres ────────────
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { itemService } from '@shared/services';
 import type { IArticle } from '@shared/types';
@@ -28,23 +29,40 @@ const detectSearchMode = (term: string): SearchModeT => {
 
 const useArticleSearch = (
   searchTerm: string,
-  searchMode?: SearchModeT
+  searchMode?: SearchModeT,
+  /** Si fourni, restreint strictement la recherche à cette liste locale (ex: articles du document d'inventaire) */
+  localItems?: IArticle[]
 ): IUseArticleSearchResult => {
   const debouncedTerm = useDebounce(searchTerm, 400);
   const activeMode = searchMode ?? detectSearchMode(searchTerm);
+  const hasLocalScope = Array.isArray(localItems);
+
+  const localResults = useMemo(() => {
+    if (!hasLocalScope || !localItems) return [];
+    const q = searchTerm.trim().toLowerCase();
+    if (q.length < 2) return [];
+    return localItems
+      .filter(
+        (item) =>
+          item.ItemCode.toLowerCase().includes(q) ||
+          item.ItemName.toLowerCase().includes(q) ||
+          (item.BarCode ?? '').toLowerCase().includes(q)
+      )
+      .slice(0, 30);
+  }, [hasLocalScope, localItems, searchTerm]);
 
   // Mode texte : recherche par nom (debounced)
   const textQuery = useQuery({
     queryKey: ['items', 'search', debouncedTerm],
     queryFn: () => itemService.searchByName(debouncedTerm),
-    enabled: activeMode === 'text' && debouncedTerm.length >= 2,
+    enabled: !hasLocalScope && activeMode === 'text' && debouncedTerm.length >= 2,
   });
 
   // Mode code : recherche par code article (debounced)
   const codeQuery = useQuery({
     queryKey: ['items', 'code', debouncedTerm],
     queryFn: () => itemService.searchByCode(debouncedTerm),
-    enabled: activeMode === 'code' && debouncedTerm.length >= 2,
+    enabled: !hasLocalScope && activeMode === 'code' && debouncedTerm.length >= 2,
   });
 
   // Mode barcode : immédiat, pas de debounce
@@ -54,7 +72,7 @@ const useArticleSearch = (
       const article = await itemService.searchByBarcode(searchTerm);
       return article ? [article] : [];
     },
-    enabled: activeMode === 'barcode' && searchTerm.length >= 8,
+    enabled: !hasLocalScope && activeMode === 'barcode' && searchTerm.length >= 8,
   });
 
   const activeQuery =
@@ -63,6 +81,16 @@ const useArticleSearch = (
       : activeMode === 'code'
         ? codeQuery
         : textQuery;
+
+  if (hasLocalScope) {
+    return {
+      articles: localResults,
+      isSearching: false,
+      error: null,
+      searchMode: activeMode,
+      reset: () => {},
+    };
+  }
 
   return {
     articles: activeQuery.data ?? [],

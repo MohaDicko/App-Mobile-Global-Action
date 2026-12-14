@@ -3,6 +3,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { View, ScrollView, Pressable, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
 import { COLORS } from '@core/config/theme';
 import { AppInput } from '@shared/components/ui';
 import { useArticleSearch } from '@shared/hooks';
@@ -17,6 +18,8 @@ interface IArticleSearchBarProps {
   placeholder?: string;
   disabled?: boolean;
   hideStock?: boolean;
+  /** Périmètre local strict (ex: articles d'un document d'inventaire) */
+  localItems?: IArticle[];
 }
 
 // ─── Composant ───────────────────────────────────────────────────────────────
@@ -26,6 +29,7 @@ const ArticleSearchBar = ({
   placeholder = 'Rechercher ou scanner un article...',
   disabled = false,
   hideStock = false,
+  localItems,
 }: IArticleSearchBarProps) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [scannerVisible, setScannerVisible] = useState(false);
@@ -40,7 +44,11 @@ const ArticleSearchBar = ({
   }, [disabled]);
 
   // Détection automatique du mode (text | code | barcode)
-  const { articles, isSearching, searchMode } = useArticleSearch(searchTerm);
+  const { articles, isSearching, searchMode } = useArticleSearch(
+    searchTerm,
+    undefined,
+    localItems
+  );
 
   const handleTextChange = (text: string) => {
     if (disabled) return;
@@ -63,6 +71,24 @@ const ArticleSearchBar = ({
       setScannerVisible(false);
       setSearchTerm(barcode);
 
+      if (Array.isArray(localItems)) {
+        const clean = barcode.trim();
+        const localMatch = localItems.find(
+          (item) => item.BarCode === clean || item.ItemCode === clean
+        );
+        if (localMatch) {
+          handleArticlePress(localMatch);
+        } else {
+          Toast.show({
+            type: 'error',
+            text1: 'Article hors document',
+            text2: `Le code "${clean}" ne figure pas dans ce document d'inventaire.`,
+          });
+          setShowResults(true);
+        }
+        return;
+      }
+
       // Import direct du service pour la recherche immédiate par code-barres
       const { itemService } = await import('@shared/services');
       const article = await itemService.searchByBarcode(barcode);
@@ -74,7 +100,7 @@ const ArticleSearchBar = ({
         setShowResults(true);
       }
     },
-    [disabled, handleArticlePress]
+    [disabled, handleArticlePress, localItems]
   );
 
   // Indicateur du mode de recherche actif

@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { View, FlatList, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Pressable, RefreshControl } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { View, FlatList, ScrollView, StyleSheet, KeyboardAvoidingView, Keyboard, Platform, Pressable, RefreshControl } from 'react-native';
 import { Text, Portal, Modal, Searchbar, ActivityIndicator, Divider, TextInput } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -41,6 +41,17 @@ const ReceptionScreen = () => {
   const [quickPickerVisible, setQuickPickerVisible] = useState(false);
   const [quickSearch, setQuickSearch] = useState('');
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const scrollViewRef = useRef<ScrollView>(null);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const selectedOrder = useReceptionStore((s) => s.selectedOrder);
   const lines = useReceptionStore((s) => s.lines);
@@ -123,7 +134,8 @@ const ReceptionScreen = () => {
     <SafeAreaView style={styles.root} edges={['top']}>
     <KeyboardAvoidingView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 16}
     >
       <View style={styles.container}>
         <View style={styles.header}>
@@ -137,9 +149,14 @@ const ReceptionScreen = () => {
         </View>
 
         <ScrollView
+          ref={scrollViewRef}
           style={styles.scrollArea}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[
+            styles.listContent,
+            keyboardVisible && { paddingBottom: 140 },
+          ]}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
           refreshControl={
             <RefreshControl
               refreshing={refreshingKpis || refreshingQuickOrders}
@@ -208,6 +225,11 @@ const ReceptionScreen = () => {
                     placeholder="Ex: FAC-2026-001 (optionnel)"
                     value={invoiceNumber}
                     onChangeText={setInvoiceNumber}
+                    onFocus={() => {
+                      setTimeout(() => {
+                        scrollViewRef.current?.scrollTo({ y: 220, animated: true });
+                      }, 150);
+                    }}
                     mode="outlined"
                     dense
                     left={<TextInput.Icon icon="file-document-edit-outline" />}
@@ -279,7 +301,7 @@ const ReceptionScreen = () => {
           </View>
         </ScrollView>
 
-        {activeLines.length > 0 && (
+        {activeLines.length > 0 && !keyboardVisible && (
           <View style={styles.bottomBar}>
             <View style={styles.bottomInfo}>
               <Text style={styles.bottomLabel}>
