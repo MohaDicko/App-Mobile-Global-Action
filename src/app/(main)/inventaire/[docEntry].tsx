@@ -1,5 +1,5 @@
 // ─── Écran Comptage Inventaire — flux "terrain" & validation au fur et à mesure
-import React, { useMemo, useRef, useState, useCallback } from 'react';
+import React, { useMemo, useRef, useState, useCallback, useEffect } from 'react';
 import {
   View,
   FlatList,
@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   ScrollView,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
 } from 'react-native';
 import { Text, Portal, Modal, Button, IconButton } from 'react-native-paper';
@@ -491,13 +492,23 @@ const CountingDetailScreen = () => {
   const progressRatio =
     documentLines.length > 0 ? countedLines.length / documentLines.length : 0;
   const progressPercent = Math.round(progressRatio * 100);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   // ── Render ──
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         {/* Header */}
         <View style={styles.header}>
@@ -989,8 +1000,8 @@ const CountingDetailScreen = () => {
           }
         />
 
-        {/* Barre du bas — Valider le document au fur et à mesure */}
-        {warehouseCode && !wrongWarehouse && documentLines.length > 0 && (
+        {/* Barre du bas — Valider le document au fur et à mesure (masquée quand le clavier est ouvert) */}
+        {warehouseCode && !wrongWarehouse && documentLines.length > 0 && !keyboardVisible && (
           <View style={styles.footer}>
             <View style={styles.footerInfoRow}>
               <Text style={styles.footerInfoText}>

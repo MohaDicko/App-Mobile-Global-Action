@@ -445,7 +445,7 @@ const AdminContent = () => {
     <SafeAreaView style={styles.root} edges={['top']}>
     <KeyboardAvoidingView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       {/* ── En-tête ─────────────────────────────────────────────────────── */}
       <View style={styles.header}>

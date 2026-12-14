@@ -1,6 +1,6 @@
 // ─── Écran Impression Étiquettes ──────────────────────────────────────────────
-import React, { useState, useCallback } from 'react';
-import { View, FlatList, StyleSheet, KeyboardAvoidingView, Platform, Pressable } from 'react-native';
+import React, { useState, useCallback, useEffect } from 'react';
+import { View, FlatList, StyleSheet, KeyboardAvoidingView, Keyboard, Platform, Pressable } from 'react-native';
 import { Text, Portal, Modal, Divider, IconButton } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
@@ -43,6 +43,16 @@ const EtiquettesScreen = () => {
   const [printing, setPrinting] = useState(false);
   const [historyVisible, setHistoryVisible] = useState(false);
   const [confirmClearListVisible, setConfirmClearListVisible] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
   const [confirmClearHistoryVisible, setConfirmClearHistoryVisible] = useState(false);
 
   // Liste de prix de vente attribuée à l'utilisateur (fallback PRIX T0 = 19)
@@ -180,7 +190,7 @@ const EtiquettesScreen = () => {
     <SafeAreaView style={styles.root} edges={['top']}>
     <KeyboardAvoidingView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <View style={styles.container}>
         {/* Header */}
@@ -352,8 +362,8 @@ const EtiquettesScreen = () => {
           contentContainerStyle={styles.listContent}
         />
 
-        {/* Barre du bas — impression */}
-        {labels.length > 0 && (
+        {/* Barre du bas — impression (masquée quand le clavier est ouvert) */}
+        {labels.length > 0 && !keyboardVisible && (
           <View style={styles.bottomBar}>
             <View style={styles.bottomInfo}>
               <Text style={styles.bottomLabel}>
