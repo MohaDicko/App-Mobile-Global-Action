@@ -49,6 +49,16 @@ const CountingDetailScreen = () => {
   const [selectedBinEntry, setSelectedBinEntry] = useState<number | undefined>(undefined);
   const [selectedLineNumber, setSelectedLineNumber] = useState<number | null>(null);
   const [filterMode, setFilterMode] = useState<FilterModeT>('all');
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   // Modifications saisies directement sur les lignes pour validation au fur et à mesure
   const [pendingCounts, setPendingCounts] = useState<Record<number, number>>({});
@@ -492,16 +502,6 @@ const CountingDetailScreen = () => {
   const progressRatio =
     documentLines.length > 0 ? countedLines.length / documentLines.length : 0;
   const progressPercent = Math.round(progressRatio * 100);
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
-
-  useEffect(() => {
-    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
-    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   // ── Render ──
   return (
